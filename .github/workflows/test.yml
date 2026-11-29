@@ -2,7 +2,9 @@ name: test
 
 on:
   push:
+    branches: ["**"]   # tag pushes run this through release.yml instead
   pull_request:
+  workflow_call:       # reused by release.yml before publishing
 
 jobs:
   busted:
@@ -14,28 +16,22 @@ jobs:
         lua: ["5.1", "5.2", "5.3", "5.4", "luajit-2.1"]
 
     steps:
-      # lua-reg needs lua-table's luatable module in a sibling checkout (../lua-table),
-      # which is where the .busted config looks for it
       - uses: actions/checkout@v5
-        with:
-          path: lua-reg
-
-      - uses: actions/checkout@v5
-        with:
-          repository: Luca96/lua-table
-          path: lua-table
 
       - uses: leafo/gh-actions-lua@v13
         with:
           luaVersion: ${{ matrix.lua }}
 
+      # LuaRocks < 3.12 can't load the luarocks.org manifest on LuaJIT; v6 installs 3.13
       - uses: leafo/gh-actions-luarocks@v6
 
       - name: Install busted
         run: luarocks install busted
 
       - name: Run the test suite
-        working-directory: lua-reg
         run: |
           lua -v
           busted --exclude-tags=knownbug
+
+      - name: Run the regression script
+        run: lua spec/regression.lua

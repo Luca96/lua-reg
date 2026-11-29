@@ -26,7 +26,6 @@ SOFTWARE.
 --]]
 -------------------------------------------------------------------------------
 local Parser = require "luareg.parser"
-local table  = require "luatable"
 -------------------------------------------------------------------------------
 local setmetatable = setmetatable
 local format = string.format
@@ -40,7 +39,7 @@ local getmetatable = getmetatable
 -- CLASS
 -------------------------------------------------------------------------------
 local Reg = {
-    __VERSION = "0.5.1",
+    __VERSION = "0.6.0",
     __INFO    = "Regular Expression Engine for Lua",
     __AUTHOR  = "Luca Anzalone",
 }
@@ -191,35 +190,39 @@ function Reg:finder(str)
 end
 
 function Reg:findall(str)
--- returns a list of the substrings that match the regex, in order
+-- returns a list (a plain table) of the substrings that match the regex, in order
    str = subject(str, "findall")
-   local list = table()
+   local list, n = {}, 0
 
    for s in each_match(self, str) do
-      list:append(s)
+      n = n + 1
+      list[n] = s
    end
 
    return list
 end
 
 function Reg:split(str, remove_empty)
--- returns the list of pieces of str between the matches of the regex
+-- returns the list (a plain table) of the pieces of str between the matches of the
+-- regex; with remove_empty, the empty pieces are left out
    str = subject(str, "split")
-   local list = table()
+   local list, n = {}, 0
    local from = 1
 
+   local function add(piece)
+      if not (remove_empty and piece == "") then
+         n = n + 1
+         list[n] = piece
+      end
+   end
+
    for _, i, j in each_match(self, str) do
-      list:append(str:sub(from, i - 1))
+      add(str:sub(from, i - 1))
       from = j + 1
    end
 
    -- add the last substring after the last match
-   list:append(str:sub(from))
-
-   if remove_empty then
-      -- remove all the empty string
-      return list:reject(function(s) return s:len() <= 0 end)
-   end
+   add(str:sub(from))
 
    return list
 end

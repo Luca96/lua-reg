@@ -1,4 +1,4 @@
-# Lua-Reg 0.5.1
+# Lua-Reg 0.6.0
 [![test](https://github.com/Luca96/lua-reg/actions/workflows/test.yml/badge.svg)](https://github.com/Luca96/lua-reg/actions/workflows/test.yml)
 
 A Regular Expression Engine for Lua: patterns are compiled to an NFA and matched in time linear
@@ -9,8 +9,8 @@ in the changelog). It runs on Lua 5.1, 5.2, 5.3, 5.4 and LuaJIT 2.1: CI runs the
 each of them.
 
 ## Changes
-View the `changelog` for more info about changes. Coming from 0.04? See
-[Upgrading from 0.04](#upgrading-from-004).
+View the `changelog` for more info about changes. Coming from 0.5 or 0.04? See
+[Upgrading from 0.5](#upgrading-from-05) and [Upgrading from 0.04](#upgrading-from-004).
 
 ## Installation
 With [LuaRocks](https://luarocks.org):
@@ -19,20 +19,18 @@ With [LuaRocks](https://luarocks.org):
 luarocks install lua-reg
 ```
 
-This also installs its dependency, the `luatable` rock from
-[lua-table](https://github.com/Luca96/lua-table). Then `require "luareg"` (the modules are
-`luareg`, `luareg.parser` and `luareg.nfa`).
+lua-reg is pure Lua and has no dependencies. Then `require "luareg"` (the modules are
+`luareg`, `luareg.parser` and `luareg.nfa`). `luarocks install --dev lua-reg` installs the
+latest `master` instead.
 
 From a clone of the repository, `luarocks make rockspecs/lua-reg-scm-1.rockspec` installs the
-checked-out code the same way. Without LuaRocks, install lua-table
-([instructions](https://github.com/Luca96/lua-table#installation)) and add the repo's `src`
-folder to `package.path` (`src/?.lua`): `require "luareg"` loads `src/luareg.lua`, which loads
-its parts `luareg.parser` and `luareg.nfa` from `src/luareg/`.
+checked-out code the same way. Without LuaRocks, add the repo's `src` folder to `package.path`
+(`src/?.lua`): `require "luareg"` loads `src/luareg.lua`, which loads its parts `luareg.parser`
+and `luareg.nfa` from `src/luareg/`.
 
 ## Running the tests
 The test suite uses [busted](https://lunarmodules.github.io/busted/) (`luarocks install busted`).
-It expects [lua-table](https://github.com/Luca96/lua-table) to be checked out next to lua-reg
-(`../lua-table`). From the repository root:
+From the repository root:
 
 ```
 busted                                # whole suite
@@ -45,12 +43,16 @@ The `#perf` tests compare speed and memory against a baseline measured in the sa
 example a repeat the parser rewrites against the same pattern written as one count), with a
 wide margin, so they don't depend on how fast the machine is.
 
-Or let LuaRocks fetch what the suite needs (busted and the `luatable` rock) and run it:
-`luarocks test rockspecs/lua-reg-scm-1.rockspec` (it skips `#knownbug` tests). busted must find
-`luatable` on its own `package.path`, so install both rocks in the same tree.
+Or let LuaRocks fetch busted and run the suite: `luarocks test rockspecs/lua-reg-scm-1.rockspec`
+(it skips `#knownbug` tests).
 
-CI runs busted on every push and pull request, on Lua 5.1, 5.2, 5.3, 5.4 and LuaJIT 2.1,
-against lua-table's `master`.
+`lua spec/regression.lua` (from any folder, no busted needed) is an end-to-end regression script:
+it exercises every feature, checks each result and exits with status 1 if anything failed
+(known issues are listed as `open` without failing the run).
+
+CI runs busted and the regression script on every push and pull request, on Lua 5.1, 5.2, 5.3,
+5.4 and LuaJIT 2.1. Pushing a `vX.Y.Z` tag runs the same checks, then publishes the rock to
+LuaRocks and creates a GitHub Release from the changelog.
 
 ## Working features:
 - quantifiers on characters, sets, groups and backreferences: `*, +, ?, {n}, {n, m}, {,n}, {n,}`
@@ -140,13 +142,18 @@ for s, i in reg:finder(input) do
    print(s, i)
 end
 
--- findall
-local finds = reg:findall(input) 
-finds:eachi(print)
+-- findall: a plain list of the matches
+local finds = reg:findall(input)
+for _, s in ipairs(finds) do
+   print(s)
+end
 
--- split
+-- split: a plain list of the pieces between the matches (true: drop the empty ones)
 local splits = reg:split(input, true)
-splits:eachi(print)
+print(table.concat(splits, "|"))
+
+-- for list methods, wrap a result with lua-table (https://github.com/Luca96/lua-table):
+-- require("luatable").wrap(reg:findall(input)):map(tonumber)
 
 ```
 
@@ -162,6 +169,12 @@ splits:eachi(print)
   (`Reg"a*":find"bbb"` returns `"", 1`), and `findall`/`finder`/`split` skip an empty match right
   where the previous match ended (`Reg"a*":findall"baaac"` gives `"", "aaa", ""`).
 - Matching is byte-based: a multi-byte UTF-8 character counts as several characters.
+
+## Upgrading from 0.5
+0.6.0 drops the dependency on lua-table (details in the changelog):
+- **`findall` and `split` return plain lists**: iterate with `ipairs` or `#`, or wrap the result
+  with `require("luatable").wrap(...)` to keep calling `:eachi`, `:map`, ... on it.
+- **`Nfa` structures are plain tables**: `edges`, its lists and `accepting` have no methods.
 
 ## Upgrading from 0.04
 0.5.0 changes how some patterns and searches behave (details in the changelog):

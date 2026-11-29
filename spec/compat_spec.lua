@@ -26,6 +26,22 @@ describe("Lua 5.2+ compatibility", function()
       assert.is_true(result)
    end)
 
+   it("needs no other module (no luatable)", function()
+      local saved_preload, saved_loaded = package.preload.luatable, package.loaded.luatable
+      package.loaded.luatable = nil
+      package.preload.luatable = function() error("luatable was required") end
+
+      local ok, result = pcall(function()
+         local Reg = fresh_reg()
+         local r = Reg "[0-9]+"
+         return { r:matches("12"), r:findall("a1b2"), r:split("a1b") }
+      end)
+
+      package.preload.luatable, package.loaded.luatable = saved_preload, saved_loaded
+      assert.is_true(ok, result)
+      assert.are.same({ true, { "1", "2" }, { "a", "b" } }, result)
+   end)
+
    it("copies nfas without table.maxn", function()
       local saved = rawget(table, "maxn")
       table.maxn = nil

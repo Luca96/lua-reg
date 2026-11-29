@@ -25,16 +25,12 @@ SOFTWARE.
 -------------------------------------------------------------------------------
 -- Nfa: Non-deterministic Finite Acceptors
 -------------------------------------------------------------------------------
-local table = require "luatable"
--------------------------------------------------------------------------------
 local setmetatable = setmetatable
-local unpack = table.unpack or unpack
 local pairs  = pairs
+local ipairs = ipairs
 local next   = next
 local type   = type
 local max    = math.max
-
-local tb_clone = table.clone
 
 local e = "epsilon"  -- epsilon
 local d = "default"  -- taken on a character that has no edge of its own
@@ -46,21 +42,25 @@ local mt  = { __index = Nfa }
 -------------------------------------------------------------------------------
 local function epsilon_closure(self, states)
    -- compute the epsilon closure of a set of states
-   local fifo = table(states)
    local size = #states
 
    if size == 0 then
-      return table()
+      return {}
+   end
+
+   local fifo = {}  -- a copy of states: the queue grows in place
+
+   for i = 1, size do
+      fifo[i] = states[i]
    end
 
    local visited = {}
-   local closure = table()
+   local closure = {}
    local edges = self.edges
-   local n = #fifo
    local k = 1
 
    local base = 1
-   local top  = #fifo 
+   local top  = size
 
    while base <= top do
       local state = fifo[base]
@@ -76,7 +76,6 @@ local function epsilon_closure(self, states)
          if states then
 
             for i = 1, #states do
-               local state = states[i]
                top = top + 1
                fifo[top] = states[i]
             end
@@ -115,7 +114,13 @@ local function copy_states(edges, m, i)
 
       -- every value is a list of states (characters, epsilon and default alike)
       for char, states in pairs(edge) do
-         edges[k][char] = tb_clone(states):map(table.sum, i)
+         local shifted = {}
+
+         for j = 1, #states do
+            shifted[j] = states[j] + i
+         end
+
+         edges[k][char] = shifted
       end
    end
 
@@ -124,20 +129,68 @@ end
 
 local function copy_accepting(accepting, m, i)
    -- copy accepting states into accepting with offset i
-   for state in m.accepting:iter() do
-      accepting:append(state + i)
-   end 
+   local states = m.accepting
+   local n = #accepting
+
+   for j = 1, #states do
+      accepting[n + j] = states[j] + i
+   end
 end
 
 local function copy_list(states)
-   -- a fresh enhanced copy of a list of states
-   local list = table()
+   -- a fresh copy of a list of states
+   local list = {}
 
    for i = 1, #states do
       list[i] = states[i]
    end
 
    return list
+end
+
+local function append(list, states)
+   -- append the states to list, in place
+   local n = #list
+
+   for i = 1, #states do
+      list[n + i] = states[i]
+   end
+end
+
+local function merge_unique(list, states)
+   -- a new list: list then states, each state once, in order of first appearance
+   local merged, seen, n = {}, {}, 0
+
+   for _, from in ipairs { list, states } do
+      for i = 1, #from do
+         local state = from[i]
+
+         if not seen[state] then
+            seen[state] = true
+            n = n + 1
+            merged[n] = state
+         end
+      end
+   end
+
+   return merged
+end
+
+local function copy_edges(edges)
+   -- a copy of an edges table: new per-state tables and new lists
+   local copy = {}
+
+   for state, edge in pairs(edges) do
+      local c = {}
+
+      for char, states in pairs(edge) do
+         c[char] = copy_list(states)
+      end
+
+      copy[state] = c
+   end
+
+   return copy
 end
 
 local function add_edge(edges, state, char, states)
@@ -153,9 +206,7 @@ local function add_edge(edges, state, char, states)
    elseif edges_state[char] == nil then
       edges_state[char] = copy_list(states)
    else
-      local merged = copy_list(edges_state[char])
-      merged:append(unpack(states))
-      edges_state[char] = merged:unique()
+      edges_state[char] = merge_unique(edges_state[char], states)
    end
 end
 
@@ -371,9 +422,9 @@ local function make(edges, accepting, states, start)
    local self = setmetatable({}, mt)
 
    -- structure
-   self.edges = table(edges)
+   self.edges = edges
    self.current = start or 1
-   self.accepting = table(accepting)
+   self.accepting = accepting
 
    -- info
    self.numStates = states or count_states(edges, accepting, start)
@@ -388,17 +439,7 @@ function Nfa.new(params)
 -- The given tables are copied: changing the nfa doesn't change them, or vice versa.
    params = params or {}
 
-   local edges = table()
-
-   for state, edge in pairs(params.edges or {}) do
-      local copy = {}
-
-      for char, states in pairs(edge) do
-         copy[char] = copy_list(states)
-      end
-
-      edges[state] = copy
-   end
+   local edges = copy_edges(params.edges or {})
 
    return make(edges, copy_list(params.accepting or {}), params.states, params.start)
 end
@@ -421,7 +462,7 @@ end
 
 function Nfa:acceptingStates(states)
 -- change the accepting states of the current nfa 
-   self.accepting = table(states)
+   self.accepting = copy_list(states)
    return self
 end
 
@@ -432,8 +473,8 @@ end
 
 function Nfa:copy()
 -- return a new nfa that is the exact copy of the current nfa
-   local edges = table()
-   local accepting = table()
+   local edges = {}
+   local accepting = {}
 
    copy_states(edges, self, 0)
    copy_accepting(accepting, self, 0)
@@ -448,7 +489,7 @@ function Nfa.union(m1, m2)
    if m2:isEmpty() then return m1 end
    if m1:isEmpty() then return m2 end
 
-   local edges = table()
+   local edges = {}
    local k = m1.numStates + 1
    
    copy_states(edges, m1, 1)
@@ -458,7 +499,7 @@ function Nfa.union(m1, m2)
    edges[1] = { [e] = { m1.current + 1, m2.current + k } }
 
    -- accepting states as union of accepting states of m1 and m2
-   local accepting = table()
+   local accepting = {}
    copy_accepting(accepting, m1, 1)
    copy_accepting(accepting, m2, k)
 
@@ -470,21 +511,23 @@ function Nfa.concat(m1, m2)
    if m2:isEmpty() then return m1 end
    if m1:isEmpty() then return m2 end
 
-   local edges = table()
+   local edges = {}
    local k = m1.numStates
    
    copy_states(edges, m1, 0)
    copy_states(edges, m2, k)
 
-   local accepting = table()
+   local accepting = {}
    copy_accepting(accepting, m2, k)
 
    -- connect with epsilon-transition final states of m1 to start state of m2
    local initial = { m2.current + k }
 
-   m1.accepting:eachi(function(state)
-      add_edge(edges, state, e, initial)
-   end)
+   local finals = m1.accepting
+
+   for i = 1, #finals do
+      add_edge(edges, finals[i], e, initial)
+   end
 
    return make(edges, accepting, k + m2.numStates, m1.current)
 end
@@ -507,7 +550,7 @@ local function chain(ms)
 -- and links the accepting states of each one to the start state of the next with
 -- an epsilon. Returns the edges, the number of states, and for each operand the list
 -- of its accepting states at their new numbers.
-   local edges = table()
+   local edges = {}
    local k = 0
    local accepting = {}
 
@@ -525,7 +568,7 @@ local function chain(ms)
          end
       end
 
-      accepting[i] = table()
+      accepting[i] = {}
       copy_accepting(accepting[i], m, k)
       k = k + m.numStates
    end
@@ -568,8 +611,8 @@ function Nfa.unionAll(list)
       return ms[1]
    end
 
-   local edges = table()
-   local accepting = table()
+   local edges = {}
+   local accepting = {}
    local starts = {}
    local k = 1
 
@@ -589,21 +632,21 @@ end
 
 function Nfa.star(m)
 -- creates a new nfa recognize L(m)*
-   local edges = table()
+   local edges = {}
    local start = { m.current + 1 }
    
    copy_states(edges, m, 1)
 
-   local accepting = table()
+   local accepting = {}
    copy_accepting(accepting, m, 1)
 
    -- new start state
    edges[1] = { [e] = start }
 
    -- connect accepting states with start state
-   accepting:eachi(function(state)
-      add_edge(edges, state, e, start)
-   end)
+   for i = 1, #accepting do
+      add_edge(edges, accepting[i], e, start)
+   end
 
    -- add start state to accepting state (to accept epsilon)
    accepting[#accepting + 1] = 1
@@ -613,14 +656,14 @@ end
 
 function Nfa.plus(m)
 -- creates an nfa that recognize L(m)+
-   local edges = tb_clone(m.edges)
+   local edges = copy_edges(m.edges)
    local start = { m.current }
-   local accepting = tb_clone(m.accepting)
-   
+   local accepting = copy_list(m.accepting)
+
    -- connect accepting states with start state
-   accepting:eachi(function(state)
-      add_edge(edges, state, e, start)
-   end)   
+   for i = 1, #accepting do
+      add_edge(edges, accepting[i], e, start)
+   end
 
    return make(edges, accepting, m.numStates, m.current)
 end
@@ -640,8 +683,8 @@ function Nfa:nonEmpty()
 -- by its edge for that character, or else by its default edge), so a run reads a
 -- character before it can accept. m's own states stay as they are, loops back into
 -- its start state included. For an empty nfa (Nfa.new()) the result accepts nothing.
-   local edges = table()
-   local accepting = table()
+   local edges = {}
+   local accepting = {}
 
    copy_states(edges, self, 1)
    copy_accepting(accepting, self, 1)
@@ -651,7 +694,7 @@ function Nfa:nonEmpty()
 
    local function moves(char)
       -- where the closure goes on char (on the default edge when char is nil), shifted
-      local list, seen = table(), {}
+      local list, seen = {}, {}
 
       for i = 1, #closure do
          local edge = m_edges[closure[i]]
@@ -749,11 +792,11 @@ function Nfa:times(x, y)
    end
 
    local edges, k, accepting_of = chain(list)
-   local accepting = table()
+   local accepting = {}
 
    -- the copy that completes x repetitions (or the empty word), then every later one
    for i = first + x - 1, #list do
-      accepting:append(unpack(accepting_of[i]))
+      append(accepting, accepting_of[i])
    end
 
    return make(edges, accepting, k, list[1].current)

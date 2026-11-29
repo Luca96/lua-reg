@@ -39,6 +39,32 @@ describe("Nfa", function()
       it("can be called like a constructor", function()
          assert.are.equal(getmetatable(Nfa.new()), getmetatable(Nfa {}))
       end)
+
+      it("keeps its states in plain tables", function()
+         -- edges, edge lists and accepting carry no metatable (they used to be luatable
+         -- tables; with luatable 0.9 wrappers, isEmpty and the copies broke)
+         local a, b = char "a", char "b"
+         local ms = {
+            new = Nfa.new(), emptyWord = Nfa.emptyWord(), char = a, copy = a:copy(),
+            union = a + b, concat = a .. b, star = a:star(), plus = a:plus(),
+            optional = a:optional(), times = a:times(1, 3), timesUpTo = a:times(2),
+            nonEmpty = a:star():nonEmpty(), concatAll = Nfa.concatAll { a, b, a },
+            unionAll = Nfa.unionAll { a, b, a },
+         }
+
+         for name, m in pairs(ms) do
+            assert.is_nil(getmetatable(m.edges), name)
+            assert.is_nil(getmetatable(m.accepting), name)
+
+            for _, edge in pairs(m.edges) do
+               assert.is_nil(getmetatable(edge), name)
+
+               for _, states in pairs(edge) do
+                  assert.is_nil(getmetatable(states), name)
+               end
+            end
+         end
+      end)
    end)
 
    describe(":compute", function()
@@ -257,6 +283,17 @@ describe("Nfa", function()
          assert.is_nil(getmetatable(edges))
          assert.are.same({ [1] = { a = { 2 } } }, edges)
          assert.are.same({ 2 }, accepting)
+      end)
+
+      it("copies the list given to :acceptingStates", function()
+         local accepting = { 2 }
+         local m = char "a"
+
+         m:acceptingStates(accepting)
+         accepting[2] = 1
+
+         assert.are.same({ 2 }, m.accepting)
+         assert.are.same({ "a" }, accepted(m, words))
       end)
 
       it("is not empty when edges[1] is missing", function()

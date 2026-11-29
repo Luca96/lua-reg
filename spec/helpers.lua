@@ -12,8 +12,8 @@ local function pack(...)
 end
 
 -- Recursive copy with every metatable dropped.
--- findall/split return luatable "enhanced" tables, which carry __eq = table.equal (a
--- flattening compare); luassert's `same`/`equal` honour __eq, so compare plain copies.
+-- luassert's `same`/`equal` honour __eq, so a table with a metatable is compared through
+-- a plain copy (used for Nfa structures and search results).
 function helpers.plain(v, seen)
    if type(v) ~= "table" then
       return v

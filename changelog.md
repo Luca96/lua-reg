@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## (0.6.0) 29/11/2026
+lua-reg no longer depends on lua-table: `findall` and `split` return plain lists. Also the P2-14
+fix (wide `{n,m}` ranges), and releases are now published by CI.
+
+### Breaking changes
+- **No dependency on luatable.** lua-reg is pure Lua with no other module: the rockspecs only
+  require `lua >= 5.1, < 5.5`, and `require "luareg"` loads nothing else. luatable 0.9.0 replaced
+  its "enhanced" tables with wrappers, which broke lua-reg's internals on every Lua version.
+- **`findall` and `split` return plain lists** (no metatable) instead of luatable enhanced
+  tables, so they work the same on every Lua version: `for _, s in ipairs(reg:findall(s))`.
+  Code that called methods on the result (`reg:split(s):eachi(print)`) can wrap it with
+  luatable itself: `require("luatable").wrap(reg:split(s))`.
+- **`Nfa` keeps its states in plain tables**: `edges`, its edge lists and `accepting` have no
+  metatable (no `:append`, `:eachi`, ...). `Nfa:acceptingStates(t)` copies `t` instead of adopting
+  it, as `Nfa.new` already did.
+
 ### New
 - **`Nfa:nonEmpty()`** builds an nfa for L(m) without the empty word. A new start state takes,
   on each character, the moves of m's start closure, so every run reads a character before it
@@ -32,8 +48,24 @@
   counted repeat builds a smaller nfa (`a{1,600}`: 1,200 states instead of 2,100), and a repeat
   of a pattern that accepts `""` can take up to about twice as long to build. `Nfa:times` itself
   is unchanged.
+- **Works with any luatable version installed**: the CI run of `master` failed on every Lua
+  version once luatable 0.9.0 was out (`nfa.lua:118: attempt to call a nil value (method
+  'map')`). With plain tables, compiling also takes about half the time and allocates about a
+  third less (e.g. `[a]{1,1000}`: 6 ms instead of 14 ms); match results, and the nfas built, are
+  the same.
 
 ### Tests and docs
+- **Release automation.** Pushing a `vX.Y.Z` tag runs the test matrix, uploads the rockspec to
+  LuaRocks and creates a GitHub Release with this changelog's section as notes
+  (`.github/workflows/release.yml`, checked locally with `bash .github/scripts/release-meta.sh
+  vX.Y.Z`). The scm rock (`luarocks install --dev lua-reg`) is re-published when its rockspec
+  changes on `master` (`scm.yml`).
+- **The regression script is part of the repository** (`spec/regression.lua`, run with
+  `lua spec/regression.lua`): an end-to-end tour of every feature that checks each result and
+  exits with status 1 on a failure. CI runs it on every Lua version after busted.
+- CI no longer checks out lua-table. New tests: `findall`/`split` return plain lists,
+  `Nfa` structures carry no metatable, `acceptingStates` copies its argument, and lua-reg loads
+  without luatable. 158 tests in all: 157 without `#knownbug`, 150 without `#perf` too.
 - **Known issue P2-15** (README *Known issues*, a `#knownbug` test, first item of the Roadmap):
   a wide `{n,m}` range over a pattern that isn't one unit repeated a range of times is slow:
   different units (`(a|b*){1,300}` on a long run of b's), counts with a gap (`(a|aaa){1,300}`),
@@ -44,7 +76,7 @@
   group is still rejected through a rewritten repeat.
 - **Performance tests** (`spec/perf_spec.lua`, tagged `#perf`): speed and memory against a
   baseline measured in the same run, with helpers `h.per_op`, `h.retained` and `h.allocated` in
-  `spec/helpers.lua`. 153 tests in all (146 without `#perf`).
+  `spec/helpers.lua`.
 - The Roadmap gains "virtual copies": automata whose size doesn't depend on `{n,m}` bounds.
 
 ## (0.5.1) 21/11/2026
