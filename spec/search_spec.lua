@@ -66,8 +66,13 @@ describe("searching", function()
    end)
 
    describe(":findall", function()
-      it("returns an enhanced table", function()
-         assert.is_function(digits:findall("1").append)
+      it("returns a plain list", function()
+         local found = digits:findall("a1b22")
+         assert.is_nil(getmetatable(found))
+
+         local seen = {}
+         for i, s in ipairs(found) do seen[i] = s end
+         assert.are.same({ "1", "22" }, seen)
       end)
 
       it("returns every match", function()
@@ -88,6 +93,12 @@ describe("searching", function()
    end)
 
    describe(":split", function()
+      it("returns a plain list", function()
+         assert.is_nil(getmetatable(digits:split("a1b")))
+         assert.is_nil(getmetatable(digits:split("1a2", true)))
+         assert.are.same({ "a", "b" }, digits:split("a1b"))
+      end)
+
       it("splits the string around the matches", function()
          assert.are.same({ "a", "b", "c" }, plain(digits:split("a1b22c")))
          assert.are.same({ "abc" }, plain(digits:split("abc")))

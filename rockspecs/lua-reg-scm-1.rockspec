@@ -12,7 +12,8 @@ description = {
       Patterns are compiled to an NFA and matched in time linear in the length of the
       string: quantifiers ({n,m}, *, +, ?), sets and ranges ([a-z0-9], [^abc]), groups,
       unions (a|b) and subroutine-style backreferences (\1 .. \5). The Reg class offers
-      matches, find, finder, findall and split. ':' is the escape character.
+      matches, find, finder, findall and split (plain lists). ':' is the escape character;
+      no dependencies.
    ]],
    homepage = "https://github.com/Luca96/lua-reg",
    license = "MIT",
@@ -21,7 +22,6 @@ description = {
 
 dependencies = {
    "lua >= 5.1, < 5.5",
-   "luatable ~> 0.8",
 }
 
 test_dependencies = {
