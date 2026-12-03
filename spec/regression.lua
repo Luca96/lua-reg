@@ -359,6 +359,23 @@ check("split a* on \"baaac\"",       Reg("a*"):split("baaac"), { "", "b", "c", "
 check("finder a* on \"baaac\"",      collect(Reg("a*"):finder("baaac"), 5), { { "", 1 }, { "aaa", 2 }, { "", 6 } })
 
 -----------------------------------------------------------------------------------------
+section("multi-byte input")
+-----------------------------------------------------------------------------------------
+-- byte mode (the default): one byte is one character, so a quantifier or a set reads one
+-- byte of "é" (\195\169). These results guard byte mode against the UTF-8 mode's changes
+check("byte: café on café",               (Reg("café"):matches("café")), true)
+check("byte: (é)+ on éé",                 (Reg("(é)+"):matches("éé")), true)
+check("byte: é+ on éé  (repeats \\169)",   accepts("é+", { "éé", "é\169\169" }), { "é\169\169" })
+check("byte: [éè] on é, \\195",            accepts("[éè]", { "é", "\195" }), { "\195" })
+check("byte: x[^a]y on xéy",              (Reg("x[^a]y"):matches("xéy")), false)
+check("byte: :é escapes one byte",        accepts(":é", { "é", "\195" }), { "é" })
+check("byte: [^a] find on é",             { Reg("[^a]"):find("é") }, { "\195", 1 })
+check("byte: b find on ébé  (byte index)", { Reg("b"):find("ébé") }, { "b", 3 })
+check("byte: [^a] findall on éè",         Reg("[^a]"):findall("éè"), { "\195", "\169", "\195", "\168" })
+check("byte: b split on ébè",             Reg("b"):split("ébè"), { "é", "è" })
+check("byte: a* findall on é",            Reg("a*"):findall("é"), { "", "", "" })
+
+-----------------------------------------------------------------------------------------
 section("errors")
 -----------------------------------------------------------------------------------------
 check("[z-a] reversed range",           rejects("[z-a]", "Invalid range"), true)
