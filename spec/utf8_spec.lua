@@ -113,7 +113,7 @@ describe("multi-byte input", function()
       it("finds and splits on character boundaries, with byte indices", function()
          assert.are.same({ "é", 1 }, { U("[^a]"):find("é") })
          assert.are.same({ "b", 3 }, { U("b"):find("ébé") })
-         assert.are.same({ "€", 4 }, { U("[^a]"):find("aa€") })
+         assert.are.same({ "€", 3 }, { U("[^a]"):find("aa€") })
          assert.are.same({ "é", "è" }, plain(U("[^a]"):findall("éè")))
          assert.are.same({ "é", "è" }, plain(U("b"):split("ébè")))
          assert.are.same({ "a", "b", "c" }, plain(U("é"):split("aébéc")))
@@ -153,7 +153,7 @@ describe("multi-byte input", function()
 
       it("raises an error on invalid UTF-8 in the subject in strict mode", function()
          local r = Reg("[^a]", "us")
-         assert.is_true((r:matches("é€")))
+         assert.is_true((r:matches("€")))
          assert.are.same({ "é", 1 }, { r:find("é") })
 
          local cases = {

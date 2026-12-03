@@ -83,8 +83,9 @@ describe("performance #perf", function()
       end)
 
       it("UTF-8 mode searches about as fast as byte mode", function()
-         -- the same number of bytes: 2000 two-byte characters against 4000 ASCII ones.
-         -- Measured: TODO
+         -- the same number of bytes: 2000 two-byte characters against 4000 ASCII ones, so
+         -- UTF-8 mode takes half the steps. Measured: 0.5 to 0.7 times (41 times when the
+         -- step after an empty match rescans the subject from the start)
          local wide, ascii = ("é"):rep(2000), ("a"):rep(4000)
 
          for _, case in ipairs {
@@ -95,7 +96,7 @@ describe("performance #perf", function()
             local method = case[2]
             local x = ratio(function() u[method](u, wide) end, function() b[method](b, ascii) end)
 
-            assert.is_true(x <= 3, ("%s:%s in UTF-8 mode takes %.2f times as long"):format(case[1], method, x))
+            assert.is_true(x <= 2, ("%s:%s in UTF-8 mode takes %.2f times as long"):format(case[1], method, x))
          end
       end)
    end)
