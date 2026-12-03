@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### New
+- **UTF-8 mode: `Reg(pattern, "u")`.** The pattern and the subjects are read one UTF-8
+  character at a time instead of one byte at a time, so a quantifier repeats a whole character
+  (`Reg("é+", "u")` matches `"éé"`), a set holds characters (`[éè]` matches `"é"`), `[^a]` reads
+  one character, and `find`, `finder`, `findall` and `split` never stop inside a character.
+  Byte mode stays the default, with the same results as before.
+  - Indices stay byte indices, as in `string.find`; a `find` init inside a character moves on to
+    the next character.
+  - A subject byte that doesn't start a valid UTF-8 sequence (RFC 3629) counts as one character.
+    Strict mode, `"us"`, raises `bad argument #1 to '<method>' (invalid UTF-8 at byte N)` instead,
+    for any invalid byte in the subject.
+  - Invalid UTF-8 in the pattern is a syntax error. Ranges stay within `0-9`, `A-Z` and `a-z`.
+- **Flags as constants: `Reg.UTF` and `Reg.STRICT`**, the same as `"u"` and `"s"`. Combine them
+  with `Reg.UTF | Reg.STRICT` on Lua 5.3+, or `Reg.UTF + Reg.STRICT` on every version. A bad flag
+  (unknown letter, strict without UTF-8, any other number or type) raises
+  `bad argument #2 to 'Reg'` at the caller's line. A Reg records its mode in `r.utf8` and
+  `r.strict`.
+- **`Nfa:compute(word, utf8)` and `Nfa:search(str, init, utf8)`** step one UTF-8 character at a
+  time when `utf8` is true.
+- **`luareg.utf8`**, the decoder the UTF-8 mode uses: `len(s, i)`, `check(s)` and
+  `boundary(s, i)`, in plain Lua (Lua 5.1, 5.2 and LuaJIT have no `utf8` library).
+
+### Tests and docs
+- `spec/utf8_spec.lua` pins byte mode's results on multi-byte input and tests the UTF-8 mode,
+  its flags and `luareg.utf8`; a `#perf` test checks that UTF-8 mode searches about as fast as
+  byte mode. `spec/regression.lua` has a "multi-byte input" section, and its Lua-pattern stress
+  oracles also run in UTF-8 mode.
+
 ## (0.6.0) 29/11/2026
 lua-reg no longer depends on lua-table: `findall` and `split` return plain lists. Also the P2-14
 fix (wide `{n,m}` ranges), and releases are now published by CI.

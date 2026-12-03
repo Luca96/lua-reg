@@ -75,6 +75,14 @@ LuaRocks and creates a GitHub Release from the changelog.
 - arguments work like Lua's string functions: a `nil` subject is `""`, a number is turned into a
   string, and any other type raises a *bad argument* error. Errors, syntax errors included, are
   plain messages that point at the line that called lua-reg
+- UTF-8 mode: `Reg(pattern, "u")` reads the pattern and the subjects one UTF-8 character at a
+  time (byte mode is the default), so `é+`, `[éè]` and `[^a]` read whole characters:
+  - indices stay byte indices, as in `string.find`; a `find` init inside a character moves on
+    to the next character;
+  - a subject byte that isn't valid UTF-8 counts as one character. Strict mode, `"us"`, raises
+    an error instead; invalid UTF-8 in the pattern is always a syntax error;
+  - the flags are also constants: `Reg.UTF` (`"u"`) and `Reg.STRICT` (`"s"`). Combine them with
+    `Reg.UTF | Reg.STRICT` on Lua 5.3+, or `Reg.UTF + Reg.STRICT` on every version
 
 ## Examples
 ```lua
@@ -126,6 +134,14 @@ print(r:matches "bbaabb")
 -- the special characters are: {, }, [, ], (, ), +, *, ?, |, :
 local r = Reg "::(aa|bb|:*:+)+:[abc:]"
 print(r:matches ":aa*+bb[abc]")
+
+-- UTF-8 mode: one character is one UTF-8 sequence, not one byte
+local r = Reg("[éè]+ caf[^e]", "u")
+print(r:matches "éè café")                -- true (in byte mode: false)
+print(Reg("[^a]", "u"):find "aé")         -- é  2  (byte indices)
+print(#Reg("[^a]", "u"):findall "é€😀")   -- 3
+local strict = Reg("[^a]+", Reg.UTF + Reg.STRICT)  -- Reg.UTF | Reg.STRICT on Lua 5.3+
+print(pcall(strict.matches, strict, "\255"))  -- false  ...invalid UTF-8 at byte 1
 -----------------------------------------------------------
 -- REG MODULE
 -----------------------------------------------------------
@@ -168,7 +184,11 @@ print(table.concat(splits, "|"))
 - **Empty matches in searches** follow Lua 5.4's `string.gmatch`: `find` reports them
   (`Reg"a*":find"bbb"` returns `"", 1`), and `findall`/`finder`/`split` skip an empty match right
   where the previous match ended (`Reg"a*":findall"baaac"` gives `"", "aaa", ""`).
-- Matching is byte-based: a multi-byte UTF-8 character counts as several characters.
+- **Byte mode is the default**: without the `"u"` flag one byte is one character, so a
+  multi-byte UTF-8 character counts as several (`Reg"é+"` repeats only the last byte of `é`,
+  `Reg"[éè]"` is a set of three bytes). Use `Reg(pattern, "u")` for UTF-8 text.
+- In UTF-8 mode, ranges stay within `0-9`, `A-Z` and `a-z`: `[à-ù]` is an error (see
+  *Roadmap*).
 
 ## Upgrading from 0.5
 0.6.0 drops the dependency on lua-table (details in the changelog):
@@ -221,4 +241,6 @@ pattern, so escape the `-`).
 - automata whose size doesn't depend on `{n,m}` bounds ("virtual copies": a copy's edges are
   built when matching first reaches it), so that `[a-z]{1,100000}` compiles at once;
 - regex features: the `.` wildcard (an nfa `default` edge, as `[^...]` uses), anchors (`^`, `$`),
-  and `:d`-style classes (escaped letters are already reserved for them).
+  and `:d`-style classes (escaped letters are already reserved for them);
+- ranges over any code points in UTF-8 mode (`[à-ù]`, `[一-龥]`), without one edge per
+  character of the range (sets list every character today, so a wide range would be ~20k edges).
