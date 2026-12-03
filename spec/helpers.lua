@@ -135,15 +135,17 @@ function helpers.accepts(pattern, s)
 end
 
 -- Assert that `pattern` matches every string in `yes` and none of the strings in `no`.
-function helpers.check(pattern, yes, no)
-   local r = Reg(pattern)
+-- `flags` (optional) is passed to Reg: "u" checks the pattern in UTF-8 mode.
+function helpers.check(pattern, yes, no, flags)
+   local r = Reg(pattern, flags)
+   local mode = flags and (" (flags %q)"):format(flags) or ""
 
    for _, s in ipairs(yes or {}) do
-      luassert.is_true(r:matches(s), ("%q should match %q"):format(pattern, s))
+      luassert.is_true(r:matches(s), ("%q should match %q%s"):format(pattern, s, mode))
    end
 
    for _, s in ipairs(no or {}) do
-      luassert.is_false(r:matches(s), ("%q should not match %q"):format(pattern, s))
+      luassert.is_false(r:matches(s), ("%q should not match %q%s"):format(pattern, s, mode))
    end
 end
 

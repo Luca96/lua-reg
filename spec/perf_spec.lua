@@ -81,6 +81,23 @@ describe("performance #perf", function()
 
          assert.is_true(x <= 2, ("40 nested (X|z)? compile %.2f times as slowly as ((X|z)|)"):format(x))
       end)
+
+      it("UTF-8 mode searches about as fast as byte mode", function()
+         -- the same number of bytes: 2000 two-byte characters against 4000 ASCII ones.
+         -- Measured: TODO
+         local wide, ascii = ("é"):rep(2000), ("a"):rep(4000)
+
+         for _, case in ipairs {
+            { "[^x]*y", "find" },     -- a thread starts at every character
+            { "x*", "findall" },      -- an empty match at every character
+         } do
+            local u, b = Reg(case[1], "u"), Reg(case[1])
+            local method = case[2]
+            local x = ratio(function() u[method](u, wide) end, function() b[method](b, ascii) end)
+
+            assert.is_true(x <= 3, ("%s:%s in UTF-8 mode takes %.2f times as long"):format(case[1], method, x))
+         end
+      end)
    end)
 
    describe("memory", function()
