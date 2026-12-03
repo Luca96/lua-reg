@@ -57,7 +57,7 @@ end
 -- leave state behind for the tests that run after them (the parser once kept its group
 -- lists at module level, and a failed compile broke the next one: P0-1 in the changelog).
 function helpers.fresh(fn)
-   local names = { "luareg", "luareg.parser", "luareg.nfa" }
+   local names = { "luareg", "luareg.parser", "luareg.nfa", "luareg.utf8" }
    local saved = {}
 
    for _, name in ipairs(names) do

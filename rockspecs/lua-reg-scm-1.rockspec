@@ -39,5 +39,6 @@ build = {
       luareg = "src/luareg.lua",
       ["luareg.parser"] = "src/luareg/parser.lua",
       ["luareg.nfa"] = "src/luareg/nfa.lua",
+      ["luareg.utf8"] = "src/luareg/utf8.lua",
    },
 }
