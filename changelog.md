@@ -29,6 +29,10 @@
   its flags and `luareg.utf8`; a `#perf` test checks that UTF-8 mode searches about as fast as
   byte mode. `spec/regression.lua` has a "multi-byte input" section, and its Lua-pattern stress
   oracles also run in UTF-8 mode.
+- **README: the Examples are now a Tutorial**, split into sections (matching a whole string,
+  quantifiers, sets and ranges, groups and alternatives, backreferences, escaping, searching,
+  UTF-8 mode, errors). Each example shows what it returns (`--> true`), and each item of
+  *Working features* links to its section. The Installation section lists `luareg.utf8`.
 
 ## (0.6.0) 29/11/2026
 lua-reg no longer depends on lua-table: `findall` and `split` return plain lists. Also the P2-14

@@ -20,13 +20,13 @@ luarocks install lua-reg
 ```
 
 lua-reg is pure Lua and has no dependencies. Then `require "luareg"` (the modules are
-`luareg`, `luareg.parser` and `luareg.nfa`). `luarocks install --dev lua-reg` installs the
+`luareg`, `luareg.parser`, `luareg.nfa` and `luareg.utf8`). `luarocks install --dev lua-reg` installs the
 latest `master` instead.
 
 From a clone of the repository, `luarocks make rockspecs/lua-reg-scm-1.rockspec` installs the
 checked-out code the same way. Without LuaRocks, add the repo's `src` folder to `package.path`
-(`src/?.lua`): `require "luareg"` loads `src/luareg.lua`, which loads its parts `luareg.parser`
-and `luareg.nfa` from `src/luareg/`.
+(`src/?.lua`): `require "luareg"` loads `src/luareg.lua`, which loads its parts `luareg.parser`,
+`luareg.nfa` and `luareg.utf8` from `src/luareg/`.
 
 ## Running the tests
 The test suite uses [busted](https://lunarmodules.github.io/busted/) (`luarocks install busted`).
@@ -55,28 +55,35 @@ CI runs busted and the regression script on every push and pull request, on Lua 
 LuaRocks and creates a GitHub Release from the changelog.
 
 ## Working features:
-- quantifiers on characters, sets, groups and backreferences: `*, +, ?, {n}, {n, m}, {,n}, {n,}`
-  (`{,n}` and `{0,n}` allow zero to n repetitions, `{0,}` is the same as `*`)
-- sets: `[abc], [abc]+, [abc]*, [abc]?`; inside a set only `]`, `:`, a leading `^` and a `-`
-  between two characters are special, so `[(*)]` is the set of `(`, `*` and `)`
-- set complement: `[^abc]` (any character except a, b and c)
-- ranges: `[0-9], [a-zA-Z]`
-- groups: `(abc[0-9]abc)`, groups inside groups: `(00(abc)*00)`, the empty group `()`
-- group backreferences `\1` to `\5`: groups are numbered by their `(` from left to right
-  (see *Limitations* for what a backreference matches)
-- unions of expressions: `A|B`, `(A|B|C)`; an alternative may be empty: `(a|)` is "a or nothing"
-- escape a special character with `:`. The special characters are `( ) [ ] { } * + ? | :`; only
-  punctuation can be escaped (`:a` and `:5` are errors, reserved for future classes like `:d`)
-- strict syntax: a malformed pattern raises an error that names the position, e.g. unbalanced
-  brackets, a quantifier with nothing to repeat (`*a`) or after another one (`a**`), a bad count
-  (`a{1,2,3}`), an empty set `[]` or a trailing `:`
-- searching with `find`, `finder`, `findall` and `split`: leftmost-longest matches, found in one
-  pass over the string (time linear in its length)
-- arguments work like Lua's string functions: a `nil` subject is `""`, a number is turned into a
-  string, and any other type raises a *bad argument* error. Errors, syntax errors included, are
-  plain messages that point at the line that called lua-reg
-- UTF-8 mode: `Reg(pattern, "u")` reads the pattern and the subjects one UTF-8 character at a
-  time (byte mode is the default), so `é+`, `[éè]` and `[^a]` read whole characters:
+Each feature links to its section of the [Tutorial](#tutorial).
+- [quantifiers](#quantifiers) on characters, sets, groups and backreferences:
+  `*, +, ?, {n}, {n, m}, {,n}, {n,}` (`{,n}` and `{0,n}` allow zero to n repetitions, `{0,}` is
+  the same as `*`)
+- [sets](#sets-and-ranges): `[abc], [abc]+, [abc]*, [abc]?`; inside a set only `]`, `:`, a
+  leading `^` and a `-` between two characters are special, so `[(*)]` is the set of `(`, `*`
+  and `)`
+- [set complement](#sets-and-ranges): `[^abc]` (any character except a, b and c)
+- [ranges](#sets-and-ranges): `[0-9], [a-zA-Z]`
+- [groups](#groups-and-alternatives): `(abc[0-9]abc)`, groups inside groups: `(00(abc)*00)`, the
+  empty group `()`
+- [group backreferences](#backreferences) `\1` to `\5`: groups are numbered by their `(` from
+  left to right (see *Limitations* for what a backreference matches)
+- [unions of expressions](#groups-and-alternatives): `A|B`, `(A|B|C)`; an alternative may be
+  empty: `(a|)` is "a or nothing"
+- [escape a special character](#escaping-special-characters) with `:`. The special characters
+  are `( ) [ ] { } * + ? | :`; only punctuation can be escaped (`:a` and `:5` are errors,
+  reserved for future classes like `:d`)
+- [strict syntax](#errors): a malformed pattern raises an error that names the position, e.g.
+  unbalanced brackets, a quantifier with nothing to repeat (`*a`) or after another one (`a**`), a
+  bad count (`a{1,2,3}`), an empty set `[]` or a trailing `:`
+- [searching](#searching) with `find`, `finder`, `findall` and `split`: leftmost-longest
+  matches, found in one pass over the string (time linear in its length)
+- [arguments work like Lua's string functions](#errors): a `nil` subject is `""`, a number is
+  turned into a string, and any other type raises a *bad argument* error. Errors, syntax errors
+  included, are plain messages that point at the line that called lua-reg
+- [UTF-8 mode](#utf-8-mode): `Reg(pattern, "u")` reads the pattern and the subjects one UTF-8
+  character at a time (byte mode is the default), so `é+`, `[éè]` and `[^a]` read whole
+  characters:
   - indices stay byte indices, as in `string.find`; a `find` init inside a character moves on
     to the next character;
   - a subject byte that isn't valid UTF-8 counts as one character. Strict mode, `"us"`, raises
@@ -84,93 +91,176 @@ LuaRocks and creates a GitHub Release from the changelog.
   - the flags are also constants: `Reg.UTF` (`"u"`) and `Reg.STRICT` (`"s"`). Combine them with
     `Reg.UTF | Reg.STRICT` on Lua 5.3+, or `Reg.UTF + Reg.STRICT` on every version
 
-## Examples
+## Tutorial
+Every example starts from `local Reg = require "luareg"`. A line that ends in `--> value` shows
+what the expression on it returns: type it into the interactive interpreter (`lua -i`; Lua 5.3+
+prints the result, on 5.1 and 5.2 prefix it with `=`) or wrap it in `print(...)`.
+
+### Matching a whole string
+`Reg(pattern)` compiles a pattern once. `r:matches(s)` is true when the **whole** of `s`
+matches, and also returns `s`. To look for a match inside a longer string, see
+[Searching](#searching).
+
 ```lua
-local Reg = require "luareg"
-
--- sets
 local r = Reg "[a-zA-Z]+ [0-9]+"
-print(r:matches "August 19")
-print(r:matches "June 4")
+r:matches "August 19"     --> true, "August 19"
+r:matches "June 4"        --> true
+r:matches "June"          --> false
+r:matches "June 4th"      --> false   -- "th" is left over
+```
 
-local r = Reg "[0-9]?[0-9]::[0-9][0-9]"  -- ':' is the escape character, so '::' is a literal ':'
-print(r:matches "10:20")
-print(r:matches "1:00")
+### Quantifiers
+A quantifier repeats the character, set or group before it: `*` (0 or more), `+` (1 or more),
+`?` (0 or 1), `{n}` (exactly n), `{n,m}` (n to m), `{,m}` (0 to m) and `{n,}` (n or more).
 
--- groups
-local r = Reg "([A-Z]/[0-9]+/[A-Z])+"
-print(r:matches "A/1234/A")
-print(r:matches "Z/00/ZA/1010/A")
+```lua
+Reg"colou?r":matches "color"      --> true
+Reg"colou?r":matches "colour"     --> true
+Reg"ab*c":matches "abbbc"         --> true
+Reg"ab+c":matches "ac"            --> false
 
-local r = Reg "(00(abc)*00)"
-print(r:matches "0000")
-print(r:matches "00abc00")
-print(r:matches "00abcabc00")
+local r = Reg "[ab]{2,4}(zz){,2}"
+r:matches "ab"            --> true
+r:matches "abbbzz"        --> true
+r:matches "aazzzz"        --> true
+r:matches "a"             --> false   -- at least 2 of [ab]
+r:matches "ababa"         --> false   -- at most 4
+r:matches "abzzzzzz"      --> false   -- at most 2 zz
+```
 
--- quantifiers
-local r = Reg "[ab]{2, 4}(zz){,2}"
-print(r:matches "abzzzz")
-print(r:matches "aazz")
-print(r:matches "abazz")
-print(r:matches "abbbzz")
+### Sets and ranges
+A set `[...]` matches one of its characters; `[^...]` matches any one character that isn't
+listed. A range `x-y` must stay inside `0-9`, `A-Z` or `a-z`. Inside a set only `]`, `:`, a
+leading `^` and a `-` between two characters are special.
 
--- group backreference
-local r = Reg "(ab(123))+\1(000)*\3\2"
-print(r:matches "ab123ab123000000123")
+```lua
+local hex = Reg "[0-9a-fA-F]+"
+hex:matches "ff00C0"      --> true
+hex:matches "0xff"        --> false
 
--- how to backreference groups: one number per '(', from left to right
--- \1: refer to (ab(123))
--- \2: refer to (123)
--- \3: refer to (000)
+Reg"[^abc]":matches "d"   --> true
+Reg"[^abc]":matches "a"   --> false
+Reg"[(*)]+":matches "(*)" --> true    -- ( * ) are plain characters in a set
+Reg"[a-]+":matches "a-a"  --> true    -- so is a '-' at either end
+```
 
--- unions
+### Groups and alternatives
+Parentheses group a pattern, so a quantifier applies to all of it; `|` separates alternatives.
+An alternative may be empty: `(a|)` is "a or nothing".
+
+```lua
+local plates = Reg "([A-Z]/[0-9]+/[A-Z])+"
+plates:matches "A/1234/A"           --> true
+plates:matches "Z/00/ZA/1010/A"     --> true
+
+local r = Reg "00(abc)*00"
+r:matches "0000"          --> true
+r:matches "00abcabc00"    --> true
+
 local r = Reg "(aa|bb)+"
-print(r:matches "aa")
-print(r:matches "bb")
-print(r:matches "bbbb")
-print(r:matches "bbaabb")
+r:matches "bbaabb"        --> true
+r:matches "aab"           --> false
 
--- escape special characters with ':'
--- the special characters are: {, }, [, ], (, ), +, *, ?, |, :
-local r = Reg "::(aa|bb|:*:+)+:[abc:]"
-print(r:matches ":aa*+bb[abc]")
+Reg"colo(u|)r":matches "color"      --> true
+```
 
--- UTF-8 mode: one character is one UTF-8 sequence, not one byte
-local r = Reg("[éè]+ caf[^e]", "u")
-print(r:matches "éè café")                -- true (in byte mode: false)
-print(Reg("[^a]", "u"):find "aé")         -- é  2  (byte indices)
-print(#Reg("[^a]", "u"):findall "é€😀")   -- 3
-local strict = Reg("[^a]+", Reg.UTF + Reg.STRICT)  -- Reg.UTF | Reg.STRICT on Lua 5.3+
-print(pcall(strict.matches, strict, "\255"))  -- false  ...invalid UTF-8 at byte 1
------------------------------------------------------------
--- REG MODULE
------------------------------------------------------------
-local reg = Reg "[0-9]+"
+### Backreferences
+`\1` to `\5` (in a Lua string, `"\1"` is the byte 1) repeat the pattern of a group. Groups are
+numbered by their `(` from left to right. A backreference repeats the group's **pattern**, not
+the text it matched (see [Limitations](#limitations)).
+
+```lua
+-- \1 is (ab(123)), \2 is (123), \3 is (000)
+local r = Reg "(ab(123))+\1(000)*\3\2"
+r:matches "ab123ab123000000123"     --> true
+
+Reg"([ab])\1":matches "aa"          --> true
+Reg"([ab])\1":matches "ab"          --> true    -- the pattern again, not the same text
+```
+
+### Escaping special characters
+The escape character is `:` (not `\`, which Lua strings already use). The special characters
+are `( ) [ ] { } * + ? | :`, so `::` is a literal `:`. Only punctuation can be escaped.
+
+```lua
+local time = Reg "[0-9]?[0-9]::[0-9][0-9]"
+time:matches "10:20"      --> true
+time:matches "1:00"       --> true
+time:matches "1000"       --> false
+
+Reg"1:+1":matches "1+1"   --> true
+Reg"::(aa|bb|:*:+)+:[abc:]":matches ":aa*+bb[abc]"    --> true
+```
+
+### Searching
+`find`, `finder`, `findall` and `split` look for leftmost-longest matches anywhere in a string,
+in one pass over it. Indices are like `string.find`'s, and an empty match counts as a match.
+
+```lua
+local digits = Reg "[0-9]+"
 local input = "123, 456, 1000, 1900"
 
--- find: the leftmost-longest match and its start index ("", 0 without a match);
--- an optional second argument is the index to start from (negative: from the end)
-print(reg:find(input))
-print(reg:find(input, 4))
+-- find(s, init): the first match at init (default 1) or later, and its start index
+digits:find(input)          --> "123", 1
+digits:find(input, 4)       --> "456", 6
+digits:find(input, -4)      --> "1900", 17    -- a negative init counts from the end
+digits:find "no digits"     --> "", 0         -- no match
+Reg"a*":find "bbb"          --> "", 1         -- an empty match
 
--- finder
-for s, i in reg:finder(input) do
-   print(s, i)
+-- findall: a list of the matches; split: a list of the pieces between them
+digits:findall(input)       --> { "123", "456", "1000", "1900" }
+Reg", ":split(input)        --> { "123", "456", "1000", "1900" }
+digits:split(input)         --> { "", ", ", ", ", ", ", "" }
+digits:split(input, true)   --> { ", ", ", ", ", " }   -- true drops the empty pieces
+
+-- finder: an iterator over the matches and their start indices
+for s, i in digits:finder(input) do
+   print(s, i)    -- 123 1, then 456 6, 1000 11 and 1900 17
 end
+```
 
--- findall: a plain list of the matches
-local finds = reg:findall(input)
-for _, s in ipairs(finds) do
-   print(s)
-end
+`findall` and `split` return plain Lua lists. For list methods, wrap one with
+[lua-table](https://github.com/Luca96/lua-table):
+`require("luatable").wrap(digits:findall(input)):map(tonumber)`.
 
--- split: a plain list of the pieces between the matches (true: drop the empty ones)
-local splits = reg:split(input, true)
-print(table.concat(splits, "|"))
+### UTF-8 mode
+By default one byte is one character, so a multi-byte UTF-8 character counts as several. With
+the flag `"u"`, the pattern and the subjects are read one UTF-8 character at a time. Indices
+stay byte indices, and a byte that isn't valid UTF-8 counts as one character. Strict mode,
+`"us"`, raises an error instead. The flags are also constants, `Reg.UTF` and `Reg.STRICT`:
+combine them with `Reg.UTF | Reg.STRICT` on Lua 5.3+, or `+` on every version.
 
--- for list methods, wrap a result with lua-table (https://github.com/Luca96/lua-table):
--- require("luatable").wrap(reg:findall(input)):map(tonumber)
+```lua
+local r = Reg("[éè]+ caf[^e]", "u")
+r:matches "éè café"                          --> true
+Reg("[éè]+ caf[^e]"):matches "éè café"       --> false   -- byte mode: [^e] reads half of é
 
+Reg("é+", "u"):matches "éé"                  --> true
+Reg("[^a]", "u"):find "aé"                   --> "é", 2
+Reg("[^a]", "u"):findall "é€😀"              --> { "é", "€", "😀" }
+Reg("[^a]", "u"):matches "\255"              --> true    -- an invalid byte
+
+local strict = Reg("[^a]+", Reg.UTF + Reg.STRICT)    -- the same as "us"
+strict:matches "é€"                          --> true
+strict:matches "a\255"                       --> error: invalid UTF-8 at byte 2
+```
+
+### Errors
+A malformed pattern raises an error that names the position; a bad argument raises a *bad
+argument* error, as Lua's string functions do. Both are plain messages that point at the line
+that called lua-reg: catch them with `pcall`. Like in Lua's string functions, a `nil` subject is
+`""` and a number becomes a string.
+
+```lua
+Reg "a**"                 --> error: quantifier '*' follows another quantifier at position 3 in a**
+Reg "(ab"                 --> error: unbalanced '(': missing ')' at position 1 in (ab
+Reg "[z-a]"               --> error: Invalid range z-a
+Reg("a", "x")             --> error: bad argument #2 to 'Reg' (unknown flag 'x')
+Reg"a":matches {}         --> error: bad argument #1 to 'matches' (string expected, got table)
+
+Reg"1":matches(1)         --> true
+Reg"a*":matches(nil)      --> true
+pcall(Reg, "a**")         --> false
 ```
 
 ## Limitations
