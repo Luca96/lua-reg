@@ -43,7 +43,7 @@ local getmetatable = getmetatable
 -- CLASS
 -------------------------------------------------------------------------------
 local Reg = {
-    __VERSION = "0.6.0",
+    __VERSION = "0.7.0",
     __INFO    = "Regular Expression Engine for Lua",
     __AUTHOR  = "Luca Anzalone",
 

@@ -155,7 +155,7 @@ end
 section("library info")
 -----------------------------------------------------------------------------------------
 print(("        %s %s, by %s"):format(Reg.__INFO, Reg.__VERSION, Reg.__AUTHOR))
-check("version",                                Reg.__VERSION, "0.6.0")
+check("version",                                Reg.__VERSION, "0.7.0")
 -- regression: lua-reg loads no other module (it used to need luatable, which broke CI
 -- when luatable 0.9.0 replaced its enhanced tables with wrappers)
 check("no luatable loaded",                     package.loaded.luatable, nil)

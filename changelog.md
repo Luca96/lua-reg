@@ -1,6 +1,17 @@
 # Lua-Reg Changelog
 
-## Unreleased
+## (0.7.0) 04/12/2026
+A UTF-8 mode: `Reg(pattern, "u")` reads one UTF-8 character at a time instead of one byte.
+Byte mode stays the default, with the same results. Also a README Tutorial.
+
+### Breaking changes
+- **`Reg(pattern, flags)` reads its second argument as flags.** It used to be ignored. Code
+  that passed one by accident now behaves differently: `Reg(p, 1)` (for example from a `map`
+  helper that also passes the index) is UTF-8 mode, and `Reg(p, true)` or a table raises
+  `bad argument #2 to 'Reg'`. Call `Reg(p)` with one argument for byte mode.
+- **A set node of the syntax tree** (`luareg.parser`) holds its characters as a list
+  (`chars = { "a", "b" }`) instead of a string, since a character can be several bytes.
+  `Parser.new(input, utf8)` takes the mode.
 
 ### New
 - **UTF-8 mode: `Reg(pattern, "u")`.** The pattern and the subjects are read one UTF-8
@@ -32,7 +43,8 @@
 - **README: the Examples are now a Tutorial**, split into sections (matching a whole string,
   quantifiers, sets and ranges, groups and alternatives, backreferences, escaping, searching,
   UTF-8 mode, errors). Each example shows what it returns (`--> true`), and each item of
-  *Working features* links to its section. The Installation section lists `luareg.utf8`.
+  *Working features* links to its section. The Installation section lists `luareg.utf8`, and
+  *Upgrading from 0.6* covers the breaking changes.
 
 ## (0.6.0) 29/11/2026
 lua-reg no longer depends on lua-table: `findall` and `split` return plain lists. Also the P2-14

@@ -1,4 +1,4 @@
-# Lua-Reg 0.6.0
+# Lua-Reg 0.7.0
 [![test](https://github.com/Luca96/lua-reg/actions/workflows/test.yml/badge.svg)](https://github.com/Luca96/lua-reg/actions/workflows/test.yml)
 
 A Regular Expression Engine for Lua: patterns are compiled to an NFA and matched in time linear
@@ -9,8 +9,9 @@ in the changelog). It runs on Lua 5.1, 5.2, 5.3, 5.4 and LuaJIT 2.1: CI runs the
 each of them.
 
 ## Changes
-View the `changelog` for more info about changes. Coming from 0.5 or 0.04? See
-[Upgrading from 0.5](#upgrading-from-05) and [Upgrading from 0.04](#upgrading-from-004).
+View the `changelog` for more info about changes. Coming from an older version? See
+[Upgrading from 0.6](#upgrading-from-06), [Upgrading from 0.5](#upgrading-from-05) and
+[Upgrading from 0.04](#upgrading-from-004).
 
 ## Installation
 With [LuaRocks](https://luarocks.org):
@@ -279,6 +280,15 @@ pcall(Reg, "a**")         --> false
   `Reg"[éè]"` is a set of three bytes). Use `Reg(pattern, "u")` for UTF-8 text.
 - In UTF-8 mode, ranges stay within `0-9`, `A-Z` and `a-z`: `[à-ù]` is an error (see
   *Roadmap*).
+
+## Upgrading from 0.6
+0.7.0 adds the UTF-8 mode; byte mode, the default, returns the same results (details in the
+changelog):
+- **`Reg(pattern, flags)` reads its second argument as flags** (it used to be ignored): call
+  `Reg(p)` with one argument. `Reg(p, 1)` is UTF-8 mode, and a second argument that isn't a
+  string or a number raises an error, so watch for helpers that pass extra arguments, like a
+  `map` that also passes the index.
+- **`luareg.parser`'s set nodes** hold their characters as a list, not a string.
 
 ## Upgrading from 0.5
 0.6.0 drops the dependency on lua-table (details in the changelog):
