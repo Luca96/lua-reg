@@ -12,12 +12,13 @@ description = {
       Patterns are compiled to an NFA and matched in time linear in the length of the
       string: quantifiers ({n,m}, *, +, ?), sets and ranges ([a-z0-9], [^abc]), groups,
       unions (a|b) and subroutine-style backreferences (\1 .. \5). The Reg class offers
-      matches, find, finder, findall and split (plain lists). ':' is the escape character;
-      no dependencies.
+      matches, find, finder, findall and split (plain lists). Byte mode by default, or a
+      UTF-8 mode (Reg(p, "u")) that reads one UTF-8 character at a time. ':' is the escape
+      character; no dependencies.
    ]],
    homepage = "https://github.com/Luca96/lua-reg",
    license = "MIT",
-   labels = { "regex", "string" },
+   labels = { "regex", "string", "utf8" },
 }
 
 dependencies = {
@@ -39,5 +40,6 @@ build = {
       luareg = "src/luareg.lua",
       ["luareg.parser"] = "src/luareg/parser.lua",
       ["luareg.nfa"] = "src/luareg/nfa.lua",
+      ["luareg.utf8"] = "src/luareg/utf8.lua",
    },
 }

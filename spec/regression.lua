@@ -107,9 +107,10 @@ local function compiles(pattern)
    return { false, strip_ansi(err) }
 end
 
--- true when compiling `pattern` raises an error whose message contains `text`
-local function rejects(pattern, text)
-   local ok, err = pcall(Reg, pattern)
+-- true when compiling `pattern` (with `flags`, optional) raises an error whose message
+-- contains `text`
+local function rejects(pattern, text, flags)
+   local ok, err = pcall(Reg, pattern, flags)
    return not ok and strip_ansi(err):find(text, 1, true) ~= nil
 end
 
@@ -154,7 +155,7 @@ end
 section("library info")
 -----------------------------------------------------------------------------------------
 print(("        %s %s, by %s"):format(Reg.__INFO, Reg.__VERSION, Reg.__AUTHOR))
-check("version",                                Reg.__VERSION, "0.6.0")
+check("version",                                Reg.__VERSION, "0.7.0")
 -- regression: lua-reg loads no other module (it used to need luatable, which broke CI
 -- when luatable 0.9.0 replaced its enhanced tables with wrappers)
 check("no luatable loaded",                     package.loaded.luatable, nil)
@@ -359,6 +360,70 @@ check("split a* on \"baaac\"",       Reg("a*"):split("baaac"), { "", "b", "c", "
 check("finder a* on \"baaac\"",      collect(Reg("a*"):finder("baaac"), 5), { { "", 1 }, { "aaa", 2 }, { "", 6 } })
 
 -----------------------------------------------------------------------------------------
+section("multi-byte input")
+-----------------------------------------------------------------------------------------
+-- byte mode (the default): one byte is one character, so a quantifier or a set reads one
+-- byte of "é" (\195\169). These results guard byte mode against the UTF-8 mode's changes
+check("byte: café on café",               (Reg("café"):matches("café")), true)
+check("byte: (é)+ on éé",                 (Reg("(é)+"):matches("éé")), true)
+check("byte: é+ on éé  (repeats \\169)",   accepts("é+", { "éé", "é\169\169" }), { "é\169\169" })
+check("byte: [éè] on é, \\195",            accepts("[éè]", { "é", "\195" }), { "\195" })
+check("byte: x[^a]y on xéy",              (Reg("x[^a]y"):matches("xéy")), false)
+check("byte: :é escapes one byte",        accepts(":é", { "é", "\195" }), { "é" })
+check("byte: [^a] find on é",             { Reg("[^a]"):find("é") }, { "\195", 1 })
+check("byte: b find on ébé  (byte index)", { Reg("b"):find("ébé") }, { "b", 3 })
+check("byte: [^a] findall on éè",         Reg("[^a]"):findall("éè"), { "\195", "\169", "\195", "\168" })
+check("byte: b split on ébè",             Reg("b"):split("ébè"), { "é", "è" })
+check("byte: a* findall on é",            Reg("a*"):findall("é"), { "", "", "" })
+
+-- UTF-8 mode (Reg(p, "u")): one character is one UTF-8 sequence; indices stay byte indices.
+-- "€" is 3 bytes, "😀" 4
+local function uaccepts(pattern, words)
+   local r, out = Reg(pattern, "u"), {}
+
+   for _, w in ipairs(words) do
+      if r:matches(w) then out[#out + 1] = w end
+   end
+   return out
+end
+
+check("utf8: café on café",               uaccepts("café", { "café", "caf\195" }), { "café" })
+check("utf8: é+ repeats é",               uaccepts("é+", { "é", "éé", "é\169\169" }), { "é", "éé" })
+check("utf8: €{2}😀? ",                    uaccepts("€{2}😀?", { "€€", "€€😀", "€" }), { "€€", "€€😀" })
+check("utf8: [éè] on é, è, \\195",         uaccepts("[éè]", { "é", "è", "\195" }), { "é", "è" })
+check("utf8: x[^a]y on xéy, x😀y",          uaccepts("x[^a]y", { "xéy", "x😀y", "xay" }), { "xéy", "x😀y" })
+check("utf8: :é escapes é",               uaccepts(":é", { "é", "\195" }), { "é" })
+check("utf8: (é|éé){2,3} is é{2,6}",       uaccepts("(é|éé){2,3}", { "é", "éé", ("é"):rep(6), ("é"):rep(7) }), { "éé", ("é"):rep(6) })
+check("utf8: [^a] find on é",             { Reg("[^a]", "u"):find("é") }, { "é", 1 })
+check("utf8: b find on ébé  (byte index)", { Reg("b", "u"):find("ébé") }, { "b", 3 })
+check("utf8: find init inside é",         { Reg("[^a]", "u"):find("éè", 2) }, { "è", 3 })
+check("utf8: [^a] findall on éè",         Reg("[^a]", "u"):findall("éè"), { "é", "è" })
+check("utf8: [^a] finder on aé€",         collect(Reg("[^a]", "u"):finder("aé€"), 5), { { "é", 2 }, { "€", 4 } })
+check("utf8: b split on ébè",             Reg("b", "u"):split("ébè"), { "é", "è" })
+check("utf8: a* findall on é",            Reg("a*", "u"):findall("é"), { "", "" })
+check("utf8: a* split on éaè",            Reg("a*", "u"):split("éaè"), { "", "é", "è", "" })
+check("utf8: invalid bytes, one char each", Reg("[^a]", "u"):findall("\255é\195"), { "\255", "é", "\195" })
+check("utf8: strict mode rejects them",   try(function() return Reg("[^a]", "us"):findall("é\255") end),
+                                          "error: bad argument #1 to 'findall' (invalid UTF-8 at byte 3)")
+check("utf8: invalid pattern",            rejects("a\195", "invalid UTF-8 at position 2", "u"), true)
+check("utf8: ...in UTF-8 mode only",      (Reg("\255"):matches("\255")), true)
+check("utf8: [à-ù] stays an invalid range", rejects("[à-ù]", "Invalid range", "u"), true)
+check("utf8: Nfa compute/search by char", { Reg("é+", "u").nfa:compute("éé", true), Reg("é+", "u").nfa:search("aééb", 1, true) }, { true, 2, 5 })
+
+-- flags: letters, or the constants Reg.UTF and Reg.STRICT (Reg.UTF | Reg.STRICT on 5.3+)
+local function mode(r) return { r.utf8, r.strict } end
+check("flags: default, \"\", 0",           { mode(Reg("a")), mode(Reg("a", "")), mode(Reg("a", 0)) },
+                                          { { false, false }, { false, false }, { false, false } })
+check("flags: \"u\", \"us\", Reg.new(p, \"su\")", { mode(Reg("a", "u")), mode(Reg("a", "us")), mode(Reg.new("a", "su")) },
+                                          { { true, false }, { true, true }, { true, true } })
+check("flags: Reg.UTF, Reg.STRICT",       { Reg.UTF, Reg.STRICT }, { 1, 2 })
+check("flags: Reg.UTF + Reg.STRICT",      try(function() return mode(Reg("a", Reg.UTF + Reg.STRICT)) end), { true, true })
+check("flags: unknown letter",            try(function() return Reg("a", "x") end), "error: bad argument #2 to 'Reg' (unknown flag 'x')")
+check("flags: strict without UTF-8",      try(function() return Reg("a", Reg.STRICT) end), "error: bad argument #2 to 'Reg' (strict mode needs UTF-8 mode)")
+check("flags: bad number",                try(function() return Reg("a", 4) end), "error: bad argument #2 to 'Reg' (bad flags 4)")
+check("flags: bad type",                  try(function() return Reg("a", {}) end), "error: bad argument #2 to 'Reg' (string or number expected, got table)")
+
+-----------------------------------------------------------------------------------------
 section("errors")
 -----------------------------------------------------------------------------------------
 check("[z-a] reversed range",           rejects("[z-a]", "Invalid range"), true)
@@ -545,15 +610,20 @@ local oracles = {
 local total = 0
 for _, case in ipairs(oracles) do
    local pattern, oracle = case[1], case[2]
-   local reg, wrong = Reg(pattern), {}
 
-   for _, w in ipairs(universe) do
-      local expected = oracle(w) and true or false
-      if (reg:matches(w)) ~= expected then wrong[#wrong + 1] = w end
-      total = total + 1
+   -- byte mode, and UTF-8 mode, which reads ASCII the same way
+   for _, flags in ipairs { "", "u" } do
+      local reg, wrong = Reg(pattern, flags), {}
+
+      for _, w in ipairs(universe) do
+         local expected = oracle(w) and true or false
+         if (reg:matches(w)) ~= expected then wrong[#wrong + 1] = w end
+         total = total + 1
+      end
+
+      local mode = flags == "u" and ", UTF-8 mode" or ""
+      check(pattern .. "  (" .. #universe .. " words" .. mode .. ")", wrong, {})
    end
-
-   check(pattern .. "  (" .. #universe .. " words)", wrong, {})
 end
 print(("        %d matches cross-checked"):format(total))
 

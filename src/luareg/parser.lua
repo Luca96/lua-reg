@@ -2,7 +2,7 @@
 --[[ ~
 MIT License
 
-Copyright (c) 2018 Luca Anzalone
+Copyright (c) 2026 Luca Anzalone
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -34,7 +34,8 @@ SOFTWARE.
 --    set   := '[' '^'? item+ ']'
 --    item  := ':' punct | c '-' c | c       -- '-' at either end is literal
 -------------------------------------------------------------------------------
-local Nfa = require "luareg.nfa"
+local Nfa  = require "luareg.nfa"
+local Utf8 = require "luareg.utf8"
 -------------------------------------------------------------------------------
 local format = string.format
 local s_char = string.char
@@ -51,6 +52,7 @@ local tonumber = tonumber
 local tostring = tostring
 local setmetatable = setmetatable
 local error_ = error
+local char_len = Utf8.len
 
 local escape = ':'
 -------------------------------------------------------------------------------
@@ -81,10 +83,32 @@ local range_intervals = {
 -------------------------------------------------------------------------------
 -- reading helpers
 -------------------------------------------------------------------------------
-function Parser:peek(offset)
--- the character at the current position (+ offset), or "" past the end
-   local k = self.pos + (offset or 0)
+-- Positions are byte indices into the pattern. A character is one byte, or in UTF-8
+-- mode one UTF-8 sequence (Parser:parse checks the pattern is valid UTF-8 first).
+
+function Parser:char_at(k)
+-- the character that starts at byte k, or "" past the end
+   if self.utf8 then
+      return sub(self.input, k, k + char_len(self.input, k) - 1)
+   end
+
    return sub(self.input, k, k)
+end
+
+function Parser:peek(offset)
+-- the character at the current position (+ offset characters), or "" past the end
+   if not self.utf8 then
+      local k = self.pos + (offset or 0)
+      return sub(self.input, k, k)
+   end
+
+   local k = self.pos
+
+   for _ = 1, offset or 0 do
+      k = k + #self:char_at(k)
+   end
+
+   return self:char_at(k)
 end
 
 function Parser:fail(message, pos)
@@ -93,13 +117,14 @@ function Parser:fail(message, pos)
 end
 
 function Parser:escaped(pos)
--- the character after the escape at pos (checked), for ':x' outside or inside sets
-   local c = sub(self.input, pos + 1, pos + 1)
+-- the character after the escape at pos (checked), for ':x' outside or inside sets.
+-- In UTF-8 mode a non-ASCII character can be escaped: it is a literal anyway
+   local c = self:char_at(pos + 1)
 
    if c == "" then
       self:fail("the pattern ends with the escape character ':'", pos)
 
-   elseif match(c, "%w") then
+   elseif match(c, "^%w$") then
       -- letters and digits are reserved for future classes such as :d
       self:fail(format("unknown escape ':%s' (only punctuation can be escaped)", c), pos)
    end
@@ -164,7 +189,7 @@ function Parser:parse_atom()
 
    elseif c == escape then
       local x = self:escaped(pos)
-      self.pos = pos + 2
+      self.pos = pos + 1 + #x
       return { type = "char", char = x }
 
    elseif quantifier[c] then
@@ -184,7 +209,7 @@ function Parser:parse_atom()
       return node
    end
 
-   self.pos = pos + 1
+   self.pos = pos + #c
    return { type = "char", char = c }
 end
 
@@ -207,19 +232,18 @@ function Parser:parse_group()
    return node
 end
 
-local function expand_range(parser, c1, c2, pos)
--- the characters c1..c2, if both are in the same class (0-9, A-Z or a-z)
+local function expand_range(parser, list, c1, c2, pos)
+-- append the characters c1..c2 to list, if both are in the same class (0-9, A-Z or
+-- a-z). A multi-byte character starts with a byte above 127, so it is in no class
    local i, j = byte(c1), byte(c2)
 
    for _, interval in ipairs(range_intervals) do
       if i >= interval[1] and j <= interval[2] and i <= j then
-         local s = {}
-
          for k = i, j do
-            s[#s + 1] = s_char(k)
+            list[#list + 1] = s_char(k)
          end
 
-         return concat(s)
+         return
       end
    end
 
@@ -256,23 +280,26 @@ function Parser:parse_set()
          break
 
       elseif c == escape then
-         chars[#chars + 1] = self:escaped(pos)
-         self.pos = pos + 2
+         local x = self:escaped(pos)
+         chars[#chars + 1] = x
+         self.pos = pos + 1 + #x
 
       else
          local c2 = self:peek(2)
 
          if self:peek(1) == '-' and c ~= '-' and c2 ~= '-' and c2 ~= ']' and c2 ~= "" then
-            chars[#chars + 1] = expand_range(self, c, c2, pos + 1)
-            self.pos = pos + 3
+            -- the '-' is at pos + #c
+            expand_range(self, chars, c, c2, pos + #c)
+            self.pos = pos + #c + 1 + #c2
          else
             chars[#chars + 1] = c
-            self.pos = pos + 1
+            self.pos = pos + #c
          end
       end
    end
 
-   return { type = "set", chars = concat(chars), negate = negate }
+   -- chars: the list of the set's characters (one-character strings)
+   return { type = "set", chars = chars, negate = negate }
 end
 
 function Parser:parse_quant(node)
@@ -354,8 +381,8 @@ local function nfa_set(chars, complement)
    -- (no move) and every other character the default edge to state 2.
    local start = {}
 
-   for i = 1, chars:len() do
-      start[chars:sub(i, i)] = complement and {} or { 2 }
+   for i = 1, #chars do
+      start[chars[i]] = complement and {} or { 2 }
    end
 
    if complement then
@@ -399,11 +426,13 @@ end
 local EMPTY = { lo = 0, hi = 0 }
 
 local function set_key(chars, negate)
-   -- a set's characters, sorted and without duplicates ([a-ca] is "abca"); [a] keys as a
+   -- a set's characters, sorted and without duplicates ([a-ca] is "abca"); [a] keys as a.
+   -- The length is in bytes; a key part that ends in a character stays unambiguous in
+   -- UTF-8 mode too, since the first byte of a UTF-8 sequence gives its length
    local seen, list = {}, {}
 
    for i = 1, #chars do
-      local c = sub(chars, i, i)
+      local c = chars[i]
 
       if not seen[c] then
          seen[c] = true
@@ -414,7 +443,7 @@ local function set_key(chars, negate)
    sort(list)
    local s = concat(list)
 
-   if not negate and #s == 1 then
+   if not negate and #list == 1 then
       return "c" .. s
    end
 
@@ -683,16 +712,25 @@ end
 -------------------------------------------------------------------------------
 -- Parser
 -------------------------------------------------------------------------------
-function Parser.new(input)
--- create a parser for the given input
+function Parser.new(input, utf8)
+-- create a parser for the given input; with utf8, a character is a UTF-8 sequence
    local self = setmetatable({}, parser_mt)
    self.input = input or ""
+   self.utf8  = utf8 and true or false
 
    return self
 end
 
 function Parser:parse()
 -- build the syntax tree (needed by Parser:compile)
+   if self.utf8 then
+      local bad = Utf8.check(self.input)
+
+      if bad then
+         self:fail("invalid UTF-8", bad)
+      end
+   end
+
    self.pos      = 1
    self.ngroups  = 0
    self.groups   = {}

@@ -2,7 +2,7 @@
 --[[ ~
 MIT License
 
-Copyright (c) 2018 Luca Anzalone
+Copyright (c) 2026 Luca Anzalone
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -25,7 +25,10 @@ SOFTWARE.
 -------------------------------------------------------------------------------
 -- Nfa: Non-deterministic Finite Acceptors
 -------------------------------------------------------------------------------
+local char_len = require("luareg.utf8").len
+-------------------------------------------------------------------------------
 local setmetatable = setmetatable
+local sub    = string.sub
 local pairs  = pairs
 local ipairs = ipairs
 local next   = next
@@ -302,10 +305,13 @@ local function closure_cache(self)
    end
 end
 
-function Nfa:search(str, init)
+function Nfa:search(str, init, utf8)
 -- leftmost-longest match of the nfa inside str, starting at index init or later.
 -- Returns the start and end index of the match (end = start - 1 for an empty
--- match), or nil. One pass over str (time linear in its length), like a Pike VM:
+-- match), or nil. With utf8, each step reads one UTF-8 character (an invalid byte is
+-- one character) and matches start only where a character does, counting from init;
+-- indices are byte indices either way.
+-- One pass over str (time linear in its length), like a Pike VM:
 -- a thread is a state plus the index where its match started. Threads are kept
 -- ordered by start, earliest first; when two reach the same state the earlier one
 -- wins, since both have the same future. A new thread starts at each index until
@@ -366,7 +372,8 @@ function Nfa:search(str, init)
       end
 
       -- step every thread on the character at pos, keeping the order
-      local char = str:sub(pos, pos)
+      local len = utf8 and char_len(str, pos) or 1
+      local char = sub(str, pos, pos + len - 1)
       local next_states, next_starts, next_present = {}, {}, {}
 
       for k = 1, #states do
@@ -391,24 +398,27 @@ function Nfa:search(str, init)
       end
 
       states, starts, present = next_states, next_starts, next_present
-      pos = pos + 1
+      pos = pos + len
    end
 
    return best_start, best_end
 end
 
-function Nfa:compute(word)
--- true when the nfa accepts the whole word (also returns the word).
+function Nfa:compute(word, utf8)
+-- true when the nfa accepts the whole word (also returns the word). With utf8, each
+-- step reads one UTF-8 character (an invalid byte is one character).
 -- A plain loop over the characters: no recursion and no substring copies.
    local states = self:startStates()
-   local sub = word.sub
+   local n, k = #word, 1
 
-   for k = 1, #word do
+   while k <= n do
       if #states == 0 then
          break
       end
 
-      states = self:step(states, sub(word, k, k))
+      local len = utf8 and char_len(word, k) or 1
+      states = self:step(states, sub(word, k, k + len - 1))
+      k = k + len
    end
 
    return self:anyAccepting(states), word
